@@ -1,5 +1,5 @@
 {
-    "java.dependency.packagePresentation": "hierarchical",
-    "java.project.explorer.showNonJavaResources": true,
-    "java.configuration.updateBuildConfiguration": "interactive"
+  "java.dependency.packagePresentation": "hierarchical",
+  "java.project.explorer.showNonJavaResources": true,
+  "java.configuration.updateBuildConfiguration": "automatic"
 }

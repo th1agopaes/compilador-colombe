@@ -5,6 +5,7 @@ import java.util.List;
 
 import ec.comp.ast.Expressao;
 import ec.comp.ast.Posicao;
+import ec.comp.ast.Comando;
 import ec.comp.model.ErroSintatico;
 import ec.comp.model.TipoToken;
 import ec.comp.model.Token;
@@ -258,10 +259,12 @@ public class AnalisadorSintatico {
     // ---------- comandos ----------
 
     /** { comando } -- repete enquanto o token atual puder COMEÇAR um comando */
-    private void parseComandos() {
+    private List<Comando> parseComandos() {
+        List<Comando> comandos = new ArrayList<>();
         while (podeIniciarComando()) {
-            parseComando();
+            comandos.add(parseComando());
         }
+        return comandos;
     }
 
     /** FIRST(comando) = { identificador, "++", "--", se, enquanto, repita, para, leia, escreve, retorna } */
@@ -276,13 +279,14 @@ public class AnalisadorSintatico {
      *         | comando_enquanto | comando_repita | comando_para
      *         | comando_leia | comando_escreve | comando_retorna ) , NL ;
      */
-    private void parseComando() {
+    private Comando parseComando() {
+        Comando comando;
         if (verificar(TipoToken.IDENTIFICADOR)) {
-            parseComandoIdentificador();
+            comando = parseComandoIdentificador();
         } else if (verificar(TipoToken.OPERADOR, "++", "--")) {
-            parseComandoIncremento();
+            comando = parseComandoIncremento();
         } else {
-            switch (tokenAtual().getToken()) {
+            comando = switch (tokenAtual().getToken()) {
                 case "leia" -> parseComandoLeia();
                 case "escreve" -> parseComandoEscreve();
                 case "retorna" -> parseComandoRetorna();
@@ -291,9 +295,10 @@ public class AnalisadorSintatico {
                 case "repita" -> parseComandoRepita();
                 case "para" -> parseComandoPara();
                 default -> throw erro("um comando");
-            }
+            };
         }
         consumir(TipoToken.NL);     // todo comando termina na quebra de linha
+        return comando;
     }
 
     /**
@@ -301,104 +306,115 @@ public class AnalisadorSintatico {
      *       ( "(" , [ lista_argumentos ] , ")"
      *       | { seletor } , ( "=" , expressao | "++" | "--" ) ) ;
      */
-    private void parseComandoIdentificador() {
-        consumir(TipoToken.IDENTIFICADOR);
-        if (verificar(TipoToken.DELIMITADOR, "(")) {          // chamada: somar(a, b)
-            parseArgumentos();
+    private Comando parseComandoIdentificador() {
+        Token nome = consumir(TipoToken.IDENTIFICADOR);
+        if (verificar(TipoToken.DELIMITADOR, "(")) {           // chamada: somar(a, b)
+            Expressao.Chamada chamada =
+                    new Expressao.Chamada(Posicao.de(nome), nome.getToken(), parseArgumentos());
+            return new Comando.Chamada(chamada.pos(), chamada);
+        }
+        Expressao.Variavel alvo =                               // turma[i].nome
+                new Expressao.Variavel(Posicao.de(nome), nome.getToken(), parseSeletores());
+        if (verificar(TipoToken.OPERADOR, "=")) {               // atribuição
+            avancar();
+            return new Comando.Atribuicao(alvo.pos(), alvo, parseExpressao());
+        } else if (verificar(TipoToken.OPERADOR, "++", "--")) { // i++ / i--
+            Token op = avancar();
+            return new Comando.Incremento(alvo.pos(), op.getToken(), alvo);
         } else {
-            parseSeletores();                                  // turma[i].nome
-            if (verificar(TipoToken.OPERADOR, "=")) {          // atribuição
-                avancar();
-                parseExpressao();
-            } else if (verificar(TipoToken.OPERADOR, "++", "--")) {   // i++ / i--
-                avancar();
-            } else {
-                throw erro("'=', '++' ou '--'");
-            }
+            throw erro("'=', '++' ou '--'");
         }
     }
 
     /** comando_incremento = ( "++" | "--" ) , variavel ; */
-    private void parseComandoIncremento() {
-        avancar();                                 // "++" ou "--" (já verificado)
-        parseVariavel();
+    private Comando parseComandoIncremento() {
+        Token op = avancar();                      // "++" ou "--" (já verificado)
+        return new Comando.Incremento(Posicao.de(op), op.getToken(), parseVariavel());
     }
 
     /** comando_leia = "leia" , "(" , variavel , ")" ; */
-    private void parseComandoLeia() {
-        consumir(TipoToken.PALAVRA_RESERVADA, "leia");
+    private Comando parseComandoLeia() {
+        Token leia = consumir(TipoToken.PALAVRA_RESERVADA, "leia");
         consumir(TipoToken.DELIMITADOR, "(");
-        parseVariavel();
+        Expressao.Variavel alvo = parseVariavel();
         consumir(TipoToken.DELIMITADOR, ")");
+        return new Comando.Leia(Posicao.de(leia), alvo);
     }
 
     /** comando_escreve = "escreve" , "(" , expressao , { "," , expressao } , ")" ; */
-    private void parseComandoEscreve() {
-        consumir(TipoToken.PALAVRA_RESERVADA, "escreve");
+    private Comando parseComandoEscreve() {
+        Token escreve = consumir(TipoToken.PALAVRA_RESERVADA, "escreve");
         consumir(TipoToken.DELIMITADOR, "(");
-        parseListaArgumentos();                    // mesma forma: expressao , { "," , expressao }
+        List<Expressao> valores = parseListaArgumentos();   // mesma forma: expressao , { "," , expressao }
         consumir(TipoToken.DELIMITADOR, ")");
+        return new Comando.Escreve(Posicao.de(escreve), valores);
     }
 
     /** comando_retorna = "retorna" , expressao ; */
-    private void parseComandoRetorna() {
-        consumir(TipoToken.PALAVRA_RESERVADA, "retorna");
-        parseExpressao();
+    private Comando parseComandoRetorna() {
+        Token retorna = consumir(TipoToken.PALAVRA_RESERVADA, "retorna");
+        return new Comando.Retorna(Posicao.de(retorna), parseExpressao());
     }
 
     /** comando_se = "se" , expressao , "entao" , NL , { comando } , [ "senao" , NL , { comando } ] , "fimse" ; */
-    private void parseComandoSe() {
-        consumir(TipoToken.PALAVRA_RESERVADA, "se");
-        parseExpressao();
+    private Comando parseComandoSe() {
+        Token se = consumir(TipoToken.PALAVRA_RESERVADA, "se");
+        Expressao condicao = parseExpressao();
         consumir(TipoToken.PALAVRA_RESERVADA, "entao");
         consumir(TipoToken.NL);
-        parseComandos();
+        List<Comando> entao = parseComandos();
+        List<Comando> senao = List.of();
         if (verificar(TipoToken.PALAVRA_RESERVADA, "senao")) {   // [ senao ... ]
             avancar();
             consumir(TipoToken.NL);
-            parseComandos();
+            senao = parseComandos();
         }
         consumir(TipoToken.PALAVRA_RESERVADA, "fimse");
+        return new Comando.Se(Posicao.de(se), condicao, entao, senao);
     }
 
     /** comando_enquanto = "enquanto" , expressao , "faca" , NL , { comando } , "fimenquanto" ; */
-    private void parseComandoEnquanto() {
-        consumir(TipoToken.PALAVRA_RESERVADA, "enquanto");
-        parseExpressao();
+    private Comando parseComandoEnquanto() {
+        Token enquanto = consumir(TipoToken.PALAVRA_RESERVADA, "enquanto");
+        Expressao condicao = parseExpressao();
         consumir(TipoToken.PALAVRA_RESERVADA, "faca");
         consumir(TipoToken.NL);
-        parseComandos();
+        List<Comando> corpo = parseComandos();
         consumir(TipoToken.PALAVRA_RESERVADA, "fimenquanto");
+        return new Comando.Enquanto(Posicao.de(enquanto), condicao, corpo);
     }
 
     /** comando_repita = "repita" , NL , { comando } , "ate" , expressao ; */
-    private void parseComandoRepita() {
-        consumir(TipoToken.PALAVRA_RESERVADA, "repita");
+    private Comando parseComandoRepita() {
+        Token repita = consumir(TipoToken.PALAVRA_RESERVADA, "repita");
         consumir(TipoToken.NL);
-        parseComandos();
+        List<Comando> corpo = parseComandos();
         consumir(TipoToken.PALAVRA_RESERVADA, "ate");
-        parseExpressao();
+        return new Comando.Repita(Posicao.de(repita), corpo, parseExpressao());
     }
 
     /**
      * comando_para = "para" , identificador , "de" , expressao , "ate" , expressao ,
      *                [ "passo" , expressao ] , "faca" , NL , { comando } , "fimpara" ;
      */
-    private void parseComandoPara() {
-        consumir(TipoToken.PALAVRA_RESERVADA, "para");
-        consumir(TipoToken.IDENTIFICADOR);
+    private Comando parseComandoPara() {
+        Token para = consumir(TipoToken.PALAVRA_RESERVADA, "para");
+        Token nome = consumir(TipoToken.IDENTIFICADOR);
+        Expressao.Variavel controle = new Expressao.Variavel(Posicao.de(nome), nome.getToken(), List.of());
         consumir(TipoToken.PALAVRA_RESERVADA, "de");
-        parseExpressao();
+        Expressao de = parseExpressao();
         consumir(TipoToken.PALAVRA_RESERVADA, "ate");
-        parseExpressao();
+        Expressao ate = parseExpressao();
+        Expressao passo = null;
         if (verificar(TipoToken.PALAVRA_RESERVADA, "passo")) {   // [ passo ... ]
             avancar();
-            parseExpressao();
+            passo = parseExpressao();
         }
         consumir(TipoToken.PALAVRA_RESERVADA, "faca");
         consumir(TipoToken.NL);
-        parseComandos();
+        List<Comando> corpo = parseComandos();
         consumir(TipoToken.PALAVRA_RESERVADA, "fimpara");
+        return new Comando.Para(Posicao.de(para), controle, de, ate, passo, corpo);
     }
 
     // ---------- variáveis e chamadas ----------

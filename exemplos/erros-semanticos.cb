@@ -1,0 +1,41 @@
+programa ErrosSemanticos
+// Programa sintaticamente correto, com um erro semântico proposital por linha marcada.
+
+const MAX: int = 3
+
+registro Aluno
+	nome: cadeia
+	nota: real
+fim
+
+var turma: vetor[MAX] de Aluno
+var total: int
+
+modulo media(a: Aluno): real
+	retorna a.nota
+fim
+
+modulo dobrar(ref x: int): vazio
+	x = x * 2
+fim
+
+modulo semRetorno(): int            // erro: devolve int, mas não tem retorna
+	total = 0
+fim
+
+inicio
+	var i: int
+	var nome: cadeia
+
+	nome = 10                       // erro: cadeia recebendo int
+	total = media(turma[0])         // erro: int recebendo real
+	MAX = 5                         // erro: constante não pode ser alterada
+	dobrar(5)                       // erro: parâmetro ref precisa de variável
+	dobrar(total, 2)                // erro: quantidade de argumentos
+	i = dobrar(total)               // erro: módulo vazio usado como valor
+	se total entao                  // erro: condição precisa ser logico
+	fimse
+	turma[0].idade = 20             // erro: o registro não tem esse campo
+	escreve(media(turma[1]), idade) // erro: 'idade' não declarado
+	retorna 1                       // erro: retorna fora de módulo
+fim

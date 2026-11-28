@@ -26,6 +26,16 @@ public class AnalisadorSemanticoTest {
                 .toList();
     }
 
+    /** Igual a erros(), mas devolve os AVISOS. */
+    private static List<String> avisos(String codigo) {
+        var ast = new AnalisadorSintatico(new AnalisadorLexico(codigo).analisarTudo()).parsePrograma();
+        var semantico = new AnalisadorSemantico();
+        semantico.analisar(ast);
+        return semantico.getAvisos().stream()
+                .map(a -> a.pos().linha() + ": " + a.mensagem())
+                .toList();
+    }
+
     /** Monta um programa com estas declarações globais e um bloco principal vazio. */
     private static String comGlobais(String declaracoes) {
         return "programa Teste\n" + declaracoes + "inicio\nfim\n";
@@ -34,9 +44,10 @@ public class AnalisadorSemanticoTest {
     // ---------- programa exemplo ----------
 
     @Test
-    public void programaExemploNaoTemErrosSemanticos() throws IOException {
+    public void programaExemploNaoTemErrosNemAvisos() throws IOException {
         String codigo = Files.readString(Path.of("exemplos", "registro-alunos.cb"), StandardCharsets.UTF_8);
         assertEquals(List.of(), erros(codigo));
+        assertEquals(List.of(), avisos(codigo));
     }
 
     // ---------- escopos e redeclaração ----------
@@ -322,5 +333,102 @@ public class AnalisadorSemanticoTest {
                         escreve(v)
                         fim
                         """));
+    }
+
+    // ---------- módulos: chamadas e retorno ----------
+
+    @Test
+    public void conferirArgumentosDasChamadas() {
+        assertEquals(List.of(
+                "13: o módulo 'somar' espera 2 argumento(s), mas recebeu 1",
+                "14: o argumento 1 de 'somar' deveria ser int, mas é real",
+                "16: o parâmetro 'x' é ref: o argumento precisa ser uma variável",
+                "17: a constante 'K' não pode ser passada para o parâmetro ref 'x'",
+                "18: o argumento 1 de 'dobrar' deveria ser int, mas é real",
+                "19: o módulo 'dobrar' é vazio e não devolve valor"),
+                erros("""
+                        programa Teste
+                        const K: int = 1
+                        var total: int
+                        modulo somar(a: int, b: real): real
+                            retorna a + b
+                        fim
+                        modulo dobrar(ref x: int): vazio
+                            x = x * 2
+                        fim
+                        inicio
+                        var r: real
+                        r = somar(1, 2)
+                        r = somar(1)
+                        r = somar(1.5, 2)
+                        dobrar(total)
+                        dobrar(5)
+                        dobrar(K)
+                        dobrar(r)
+                        total = dobrar(total)
+                        fim
+                        """));
+    }
+
+    @Test
+    public void conferirRetorna() {
+        assertEquals(List.of(
+                "3: tipo incompatível: o retorno de 'f' é int e o valor é real",
+                "5: o módulo 'g' devolve int, mas não tem retorna",
+                "9: o módulo 'h' é vazio e não pode retornar valor",
+                "18: retorna só pode ser usado dentro de um módulo"),
+                erros("""
+                        programa Teste
+                        modulo f(): int
+                            retorna 1.5
+                        fim
+                        modulo g(): int
+                            escreve("sem retorno")
+                        fim
+                        modulo h(): vazio
+                            retorna 1
+                        fim
+                        modulo fat(n: int): int
+                            se n <= 1 entao
+                                retorna 1
+                            fimse
+                            retorna n * fat(n - 1)
+                        fim
+                        inicio
+                        retorna 0
+                        fim
+                        """));
+    }
+
+    // ---------- avisos ----------
+
+    @Test
+    public void avisaDeclaradoENuncaUsado() {
+        String codigo = """
+                programa Teste
+                const K: int = 1
+                const N: int = 3
+                var usada: int
+                var esquecida: real
+                var v: vetor[N] de int
+                modulo nuncaChamado(p: int): vazio
+                    var local: int
+                fim
+                modulo usado(): vazio
+                fim
+                inicio
+                usada = 1
+                usado()
+                v[0] = usada
+                fim
+                """;
+        assertEquals(List.of(), erros(codigo));    // aviso não é erro: o programa continua válido
+        assertEquals(List.of(
+                "2: a constante 'K' nunca é usada",
+                "5: a variável 'esquecida' nunca é usada",
+                "7: o módulo 'nuncaChamado' nunca é chamado",
+                "7: a variável 'p' nunca é usada",
+                "8: a variável 'local' nunca é usada"),
+                avisos(codigo));
     }
 }

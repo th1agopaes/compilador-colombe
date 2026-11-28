@@ -48,6 +48,15 @@ public class AppTest {
         assertEquals(App.SAIDA_OK, executar("", "exemplos/registro-alunos.cb"));
         assertTrue(out().contains("Análise léxica concluída sem erros."));
         assertTrue(out().contains("Análise sintática concluída sem erros."));
+        assertTrue(out().contains("Análise semântica concluída sem erros."));
+    }
+
+    @Test
+    public void arquivoComErrosSemanticosRetorna4() {
+        assertEquals(App.SAIDA_ERRO_SEMANTICO, executar("", "exemplos/erros-semanticos.cb"));
+        assertTrue(out().contains("11 erro(s) semântico(s) encontrado(s):"));
+        assertTrue(out().contains("tipo incompatível: 'nome' é cadeia e o valor é int"));
+        assertTrue(out().contains("Aviso semântico [linha 22, coluna 8]: o módulo 'semRetorno' nunca é chamado"));
     }
 
     @Test

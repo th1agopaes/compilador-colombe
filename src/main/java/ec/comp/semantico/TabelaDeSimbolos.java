@@ -1,8 +1,9 @@
 package ec.comp.semantico;
 
 import java.util.ArrayDeque;
+import java.util.Collection;
 import java.util.Deque;
-import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
@@ -17,11 +18,12 @@ public class TabelaDeSimbolos {
     private final Deque<Map<String, Simbolo>> escopos = new ArrayDeque<>();
 
     public void abrirEscopo() {
-        escopos.push(new HashMap<>());
+        escopos.push(new LinkedHashMap<>());           // Linked: guarda a ordem de declaração
     }
 
-    public void fecharEscopo() {
-        escopos.pop();
+    /** Fecha o escopo atual e devolve os símbolos que ele tinha (para os avisos de "nunca usado"). */
+    public Collection<Simbolo> fecharEscopo() {
+        return escopos.pop().values();
     }
 
     /** Declara no escopo atual. Se o nome já existia NESTE escopo, não troca e devolve o anterior. */

@@ -23,9 +23,9 @@ fim
 |---|---|---|
 | Especificação formal (EBNF) | ✅ concluída | — |
 | Analisador léxico | ✅ concluído | `v0.1.0` |
-| **Analisador sintático** | ✅ concluído | `v0.2.0` |
-| Analisador semântico | ⏳ próxima etapa | — |
-| Geração de código | ⏳ | — |
+| Analisador sintático | ✅ concluído | `v0.2.0` |
+| **Analisador semântico** | ✅ concluído | `v0.3.0` |
+| Geração de código | ⏳ próxima etapa | — |
 
 ## Analisador léxico
 
@@ -66,13 +66,13 @@ java -jar target/colombe.jar exemplos/registro-alunos.cb
 java -jar target/colombe.jar
 ```
 
-Código de saída: `0` sem erros, `1` com erros léxicos, `2` erro de uso ou de arquivo, `3` erro sintático.
+Código de saída: `0` sem erros, `1` com erros léxicos, `2` erro de uso ou de arquivo, `3` erro sintático, `4` erros semânticos.
 
 ### Exemplo de saída
 
 ```
 ==============================================================
- Analisador Léxico - Linguagem Colombe
+ Compilador Colombe
  Arquivo: exemplos/registro-alunos.cb
 ==============================================================
  LIN:COL   TOKEN
@@ -90,6 +90,7 @@ Código de saída: `0` sem erros, `1` com erros léxicos, `2` erro de uso ou de 
  --------------------------------------------------------------
  Análise léxica concluída sem erros.
  Análise sintática concluída sem erros.
+ Análise semântica concluída sem erros.
 ```
 
 Com erros (`exemplos/erros-lexicos.cb`):
@@ -106,7 +107,7 @@ Com erros (`exemplos/erros-lexicos.cb`):
 
 Se o léxico separa as palavras, o sintático confere se elas formam frases bem construídas,
 como um corretor gramatical. Ele recebe a lista de tokens e verifica se o programa segue
-a gramática da Colombe.
+a gramática da Colombe. Se o programa está correto, devolve a **árvore sintática abstrata (AST)**, que o semântico percorre.
 
 - Técnica **descendente recursiva preditiva (LL(1))**: cada regra da EBNF vira um método
   `parseXxx()`, e um único token à frente basta para decidir o caminho, sem voltar atrás.
@@ -127,6 +128,33 @@ Com erro (`exemplos/erro-sintatico.cb`, um `se` sem `fimse`):
  Erro sintático [linha 7, coluna 1]: esperado 'fimse', encontrado 'fim'
 ```
 
+## Analisador semântico
+
+O sintático garante que a frase está bem construída; o semântico confere se ela faz sentido.
+"O tijolo bebeu a sinfonia" é gramaticalmente correta, mas não faz sentido.
+
+- Percorre a **AST** em uma única passada, na ordem do texto: um nome só existe depois de declarado.
+- **Tabela de símbolos com escopos** (pilha de mapas): global, bloco principal e um escopo por módulo.
+- **Verificação de tipos**: cada expressão recebe um tipo, calculado de baixo para cima na árvore.
+  `int` pode ir para `real` (promoção); o contrário é erro. `/` sempre dá `real`; `div` e `mod` só com `int`.
+- **Módulos**: quantidade e tipo dos argumentos; argumento de `ref` precisa ser variável, do mesmo tipo;
+  `retorna` com o tipo certo; módulo `vazio` não pode ser usado como valor.
+- **Não para no primeiro erro** e evita erros em cascata: o que já deu erro recebe o tipo `ERRO`
+  e não gera mensagens novas.
+- **Avisos** (não impedem a compilação): variável ou constante nunca usada, módulo nunca chamado.
+
+Com erros (`exemplos/erros-semanticos.cb`):
+
+```
+ Aviso semântico [linha 22, coluna 8]: o módulo 'semRetorno' nunca é chamado
+ 11 erro(s) semântico(s) encontrado(s):
+   Erro semântico [linha 22, coluna 8]: o módulo 'semRetorno' devolve int, mas não tem retorna
+   Erro semântico [linha 30, coluna 2]: tipo incompatível: 'nome' é cadeia e o valor é int
+   Erro semântico [linha 33, coluna 9]: o parâmetro 'x' é ref: o argumento precisa ser uma variável
+   Erro semântico [linha 35, coluna 6]: o módulo 'dobrar' é vazio e não devolve valor
+   ...
+```
+
 ## Programas de exemplo
 
 | Arquivo | Conteúdo |
@@ -135,16 +163,26 @@ Com erro (`exemplos/erro-sintatico.cb`, um `se` sem `fimse`):
 | [`todos-os-tokens.cb`](exemplos/todos-os-tokens.cb) | usa todas as categorias de token (sem erros) |
 | [`erros-lexicos.cb`](exemplos/erros-lexicos.cb) | um erro léxico proposital por linha |
 | [`erro-sintatico.cb`](exemplos/erro-sintatico.cb) | um `se` sem `fimse` (erro sintático proposital) |
+| [`erros-semanticos.cb`](exemplos/erros-semanticos.cb) | um erro semântico proposital por linha marcada (tipos, constantes, módulos) |
 
 ## Estrutura do projeto
 
 ```
 src/main/java/ec/comp/
-├── App.java                      # linha de comando: léxico -> sintático
+├── App.java                      # linha de comando: léxico -> sintático -> semântico
 ├── analisador/
 │   ├── AnalisadorLexico.java     # o scanner: nextToken()
-│   ├── AnalisadorSintatico.java  # o parser: um método parseXxx() por regra da EBNF
+│   ├── AnalisadorSintatico.java  # o parser: um método parseXxx() por regra da EBNF; devolve a AST
+│   ├── AnalisadorSemantico.java  # percorre a AST: escopos, tipos, módulos e avisos
 │   └── PalavrasReservadas.java   # as 40 palavras reservadas (Set, busca O(1))
+├── ast/                          # nós da árvore (records + sealed interfaces)
+│   ├── Programa.java, Bloco.java, Posicao.java
+│   └── Declaracao.java, Comando.java, Expressao.java, TipoDeclarado.java
+├── semantico/
+│   ├── Tipo.java                 # tipos conferidos: primitivos, vetor, matriz, registro, ERRO
+│   ├── Simbolo.java              # o que a tabela guarda para cada nome
+│   ├── TabelaDeSimbolos.java     # pilha de escopos
+│   └── ErroSemantico.java, AvisoSemantico.java
 ├── model/
 │   ├── TipoToken.java            # categorias de token
 │   ├── Token.java                # tipo + lexema + linha + coluna (imutável)
@@ -162,9 +200,10 @@ docs/                             # especificação léxica (EBNF)
 ./mvnw test
 ```
 
-São 74 testes, que cobrem o léxico (maior casamento, escapes, `\r\n`, recuperação de erros),
-o sintático (declarações, tipos, os 8 níveis de precedência, comandos, módulos e mensagens
-de erro com linha e coluna), os programas de exemplo e a linha de comando.
+São 101 testes, que cobrem o léxico (maior casamento, escapes, `\r\n`, recuperação de erros),
+o sintático (os 8 níveis de precedência, a forma da AST e mensagens de erro com linha e coluna),
+o semântico (escopos, tipos, seletores, constantes, chamadas, `ref`, `retorna` e avisos),
+os programas de exemplo e a linha de comando.
 O [GitHub Actions](.github/workflows/ci.yml) roda todos a cada push, no Java 21 e no 25.
 
 ## Autor

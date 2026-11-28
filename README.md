@@ -1,7 +1,7 @@
 # Compilador Colombe
 
 [![CI](https://github.com/th1agopaes/compilador-colombe/actions/workflows/ci.yml/badge.svg)](https://github.com/th1agopaes/compilador-colombe/actions/workflows/ci.yml)
-![Java](https://img.shields.io/badge/Java-17%2B-orange)
+![Java](https://img.shields.io/badge/Java-21%2B-orange)
 ![Maven](https://img.shields.io/badge/build-Maven-blue)
 
 Compilador da **Colombe** (`.cb`), uma linguagem de programação procedural em português,
@@ -53,7 +53,7 @@ código de barras.
 
 ## Como executar
 
-**Requisitos:** JDK 17 ou superior. O Maven vem pelo wrapper (`./mvnw`); no Windows, use `mvnw.cmd`.
+**Requisitos:** JDK 21 ou superior. O Maven vem pelo wrapper (`./mvnw`); no Windows, use `mvnw.cmd`.
 
 ```bash
 # 1. Compilar, rodar os testes e gerar target/colombe.jar
@@ -165,7 +165,7 @@ docs/                             # especificação léxica (EBNF)
 São 74 testes, que cobrem o léxico (maior casamento, escapes, `\r\n`, recuperação de erros),
 o sintático (declarações, tipos, os 8 níveis de precedência, comandos, módulos e mensagens
 de erro com linha e coluna), os programas de exemplo e a linha de comando.
-O [GitHub Actions](.github/workflows/ci.yml) roda todos a cada push, no Java 17 e no 25.
+O [GitHub Actions](.github/workflows/ci.yml) roda todos a cada push, no Java 21 e no 25.
 
 ## Autor
 

@@ -1,14 +1,21 @@
 package ec.comp.analisador;
 
+import static ec.comp.semantico.Tipo.Primitivo.CADEIA;
+import static ec.comp.semantico.Tipo.Primitivo.CARACTERE;
 import static ec.comp.semantico.Tipo.Primitivo.ERRO;
 import static ec.comp.semantico.Tipo.Primitivo.INT;
+import static ec.comp.semantico.Tipo.Primitivo.LOGICO;
+import static ec.comp.semantico.Tipo.Primitivo.REAL;
+import static ec.comp.semantico.Tipo.Primitivo.VAZIO;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
+
 import ec.comp.ast.Bloco;
+import ec.comp.ast.Comando;
 import ec.comp.ast.Declaracao;
 import ec.comp.ast.Expressao;
 import ec.comp.ast.Posicao;
@@ -62,11 +69,15 @@ public class AnalisadorSemantico {
 
     private void declararConstante(Declaracao.Constante c) {
         Tipo tipo = resolverTipo(c.tipo());
+        conferirAtribuicao(tipo, tipoDe(c.valor()), c.pos(), "a constante '" + c.nome() + "'");
         declarar(new Simbolo.Constante(c.nome(), c.pos(), tipo, valorInteiro(c.valor())));
     }
 
     private void declararVariavel(Declaracao.Variavel v) {
         Tipo tipo = resolverTipo(v.tipo());
+        if (v.valorInicial() != null) {         // o valor é analisado ANTES de declarar: "var x: int = x" é erro
+            conferirAtribuicao(tipo, tipoDe(v.valorInicial()), v.pos(), "'" + v.nome() + "'");
+        }
         declarar(new Simbolo.Variavel(v.nome(), v.pos(), tipo));
     }
 
@@ -97,11 +108,12 @@ public class AnalisadorSemantico {
         tabela.fecharEscopo();
     }
 
-    /** bloco = { declaracao_variavel } , { comando } ; (os comandos entram no Módulo 8) */
+    /** bloco = { declaracao_variavel } , { comando } ; */
     private void analisarBloco(Bloco bloco) {
         for (Declaracao.Variavel variavel : bloco.variaveis()) {
             declararVariavel(variavel);
         }
+        analisarComandos(bloco.comandos());
     }
 
     /** Põe o símbolo no escopo atual, conferindo nome repetido e nome do programa. */
@@ -113,6 +125,259 @@ public class AnalisadorSemantico {
         if (anterior != null) {
             erro(simbolo.pos(), "'" + simbolo.nome() + "' já foi declarado na linha " + anterior.pos().linha());
         }
+    }
+
+        // =====================================================================
+    //  Comandos
+    // =====================================================================
+
+    private void analisarComandos(List<Comando> comandos) {
+        for (Comando comando : comandos) {
+            analisarComando(comando);
+        }
+    }
+
+    private void analisarComando(Comando comando) {
+        switch (comando) {
+            case Comando.Atribuicao a ->
+                    conferirAtribuicao(tipoDoAlvo(a.alvo()), tipoDe(a.valor()), a.pos(), "'" + descrever(a.alvo()) + "'");
+            case Comando.Incremento i -> tipoDoIncremento(i.pos(), i.operador(), i.alvo());
+            case Comando.Chamada c -> tipoDaChamada(c.chamada());
+            case Comando.Se se -> {
+                exigir(LOGICO, tipoDe(se.condicao()), se.condicao().pos(), "a condição do se");
+                analisarComandos(se.entao());
+                analisarComandos(se.senao());
+            }
+            case Comando.Enquanto e -> {
+                exigir(LOGICO, tipoDe(e.condicao()), e.condicao().pos(), "a condição do enquanto");
+                analisarComandos(e.corpo());
+            }
+            case Comando.Repita r -> {
+                analisarComandos(r.corpo());
+                exigir(LOGICO, tipoDe(r.condicao()), r.condicao().pos(), "a condição do repita");
+            }
+            case Comando.Para p -> analisarPara(p);
+            case Comando.Leia l -> {
+                Tipo tipo = tipoDoAlvo(l.alvo());
+                if (!(tipo instanceof Tipo.Primitivo)) {
+                    erro(l.alvo().pos(), "leia só lê valores primitivos, e o alvo é " + tipo);
+                }
+            }
+            case Comando.Escreve e -> {
+                for (Expressao valor : e.valores()) {
+                    Tipo tipo = tipoDe(valor);
+                    if (!(tipo instanceof Tipo.Primitivo)) {
+                        erro(valor.pos(), "escreve só mostra valores primitivos, e este é " + tipo);
+                    }
+                }
+            }
+            case Comando.Retorna r -> tipoDe(r.valor());   // Módulo 9: conferir com o tipo do módulo
+        }
+    }
+
+    private void analisarPara(Comando.Para p) {
+        exigir(INT, tipoDoAlvo(p.controle()), p.controle().pos(), "a variável de controle do para");
+        exigir(INT, tipoDe(p.de()), p.de().pos(), "o início do para");
+        exigir(INT, tipoDe(p.ate()), p.ate().pos(), "o fim do para");
+        if (p.passo() != null) {
+            exigir(INT, tipoDe(p.passo()), p.passo().pos(), "o passo do para");
+        }
+        analisarComandos(p.corpo());
+    }
+
+    // =====================================================================
+    //  Expressões: cada uma devolve o seu Tipo (atributo sintetizado)
+    // =====================================================================
+
+    private Tipo tipoDe(Expressao e) {
+        return switch (e) {
+            case Expressao.Literal l -> tipoDoLiteral(l);
+            case Expressao.Variavel v -> tipoDaVariavel(v);
+            case Expressao.Chamada c -> tipoDaChamada(c);
+            case Expressao.Binaria b -> tipoDaBinaria(b);
+            case Expressao.Unaria u -> tipoDaUnaria(u);
+            case Expressao.Incremento i -> tipoDoIncremento(i.pos(), i.operador(), i.alvo());
+        };
+    }
+
+    private static Tipo tipoDoLiteral(Expressao.Literal l) {
+        return switch (l.tipoToken()) {
+            case LITERAL_INTEIRO -> INT;
+            case LITERAL_REAL -> REAL;
+            case LITERAL_CARACTERE -> CARACTERE;
+            case LITERAL_CADEIA -> CADEIA;
+            default -> LOGICO;                          // verdadeiro / falso
+        };
+    }
+
+    /** Nome da variável e depois cada seletor, da esquerda para a direita: turma -> [i] -> .nome */
+    private Tipo tipoDaVariavel(Expressao.Variavel v) {
+        Tipo tipo = switch (tabela.buscar(v.nome())) {
+            case Simbolo.Variavel s -> s.tipo();
+            case Simbolo.Constante c -> c.tipo();
+            case null -> erroTipo(v.pos(), "'" + v.nome() + "' não declarado");
+            case Simbolo outro -> erroTipo(v.pos(), "'" + v.nome() + "' é " + outro.categoria() + ", não uma variável");
+        };
+        for (Expressao.Seletor seletor : v.seletores()) {
+            tipo = switch (seletor) {
+                case Expressao.Seletor.Indice i -> indexar(tipo, i);
+                case Expressao.Seletor.Campo c -> acessarCampo(tipo, c);
+            };
+        }
+        return tipo;
+    }
+
+    /** v[i] devolve o elemento; m[i] devolve a linha i (um vetor), então m[i][j] devolve o elemento. */
+    private Tipo indexar(Tipo tipo, Expressao.Seletor.Indice seletor) {
+        exigir(INT, tipoDe(seletor.indice()), seletor.indice().pos(), "o índice");
+        return switch (tipo) {
+            case Tipo.Vetor v -> v.base();
+            case Tipo.Matriz m -> new Tipo.Vetor(m.colunas(), m.base());
+            default -> tipo == ERRO ? ERRO
+                    : erroTipo(seletor.pos(), "[ ] só pode ser usado em vetor ou matriz, e o valor é " + tipo);
+        };
+    }
+
+    private Tipo acessarCampo(Tipo tipo, Expressao.Seletor.Campo seletor) {
+        if (tipo instanceof Tipo.Registro r) {
+            Tipo campo = r.campos().get(seletor.nome());
+            return campo != null ? campo
+                    : erroTipo(seletor.pos(), "o registro '" + r.nome() + "' não tem o campo '" + seletor.nome() + "'");
+        }
+        return tipo == ERRO ? ERRO
+                : erroTipo(seletor.pos(), "'." + seletor.nome() + "' só pode ser usado em registro, e o valor é " + tipo);
+    }
+
+    /** Alvo de atribuição, leia, ++ e --: precisa ser variável, porque constante não pode ser alterada. */
+    private Tipo tipoDoAlvo(Expressao.Variavel alvo) {
+        if (tabela.buscar(alvo.nome()) instanceof Simbolo.Constante) {
+            return erroTipo(alvo.pos(), "a constante '" + alvo.nome() + "' não pode ser alterada");
+        }
+        return tipoDaVariavel(alvo);
+    }
+
+    /** ++ e -- (comando ou expressão): só em variável numérica */
+    private Tipo tipoDoIncremento(Posicao pos, String operador, Expressao.Variavel alvo) {
+        Tipo tipo = tipoDoAlvo(alvo);
+        if (tipo == ERRO || numerico(tipo)) {
+            return tipo;
+        }
+        return erroTipo(pos, "operador '" + operador + "' precisa de variável numérica, mas '"
+                + descrever(alvo) + "' é " + tipo);
+    }
+
+    /** Chamada de módulo. O Módulo 9 acrescenta: argumentos x parâmetros e módulo vazio em expressão. */
+    private Tipo tipoDaChamada(Expressao.Chamada c) {
+        List<Tipo> argumentos = c.argumentos().stream().map(this::tipoDe).toList();
+        return switch (tabela.buscar(c.nome())) {
+            case Simbolo.Modulo m -> m.retorno();
+            case null -> erroTipo(c.pos(), "módulo '" + c.nome() + "' não declarado");
+            case Simbolo outro -> erroTipo(c.pos(), "'" + c.nome() + "' é " + outro.categoria() + ", não um módulo");
+        };
+    }
+
+    private Tipo tipoDaBinaria(Expressao.Binaria b) {
+        Tipo esq = tipoDe(b.esquerda());
+        Tipo dir = tipoDe(b.direita());
+        if (esq == ERRO || dir == ERRO) {
+            return ERRO;                                // o erro já foi registrado lá embaixo
+        }
+        String op = b.operador();
+        Tipo resultado = switch (op) {
+            case "+", "-", "*", "^" -> ambosNumericos(esq, dir) ? maior(esq, dir) : null;
+            case "/" -> ambosNumericos(esq, dir) ? REAL : null;            // "/" sempre dá real
+            case "div", "mod" -> esq == INT && dir == INT ? INT : null;
+            case "<", ">", "<=", ">=" -> ambosNumericos(esq, dir) || (esq == CARACTERE && dir == CARACTERE) ? LOGICO : null;
+            case "==", "!=" -> comparaveis(esq, dir) ? LOGICO : null;
+            default -> esq == LOGICO && dir == LOGICO ? LOGICO : null;      // e, ou, xou
+        };
+        if (resultado == null) {                        // null = combinação de tipos inválida
+            return erroTipo(b.pos(), "operador '" + op + "' precisa de " + exigencia(op)
+                    + ", mas recebeu " + esq + " e " + dir);
+        }
+        if ((op.equals("/") || op.equals("div") || op.equals("mod")) && ehZero(b.direita())) {
+            erro(b.direita().pos(), "divisão por zero");
+        }
+        return resultado;
+    }
+
+    private Tipo tipoDaUnaria(Expressao.Unaria u) {
+        Tipo tipo = tipoDe(u.operando());
+        if (tipo == ERRO) {
+            return ERRO;
+        }
+        if (u.operador().equals("nao")) {
+            return tipo == LOGICO ? LOGICO : erroTipo(u.pos(), "operador 'nao' precisa de logico, mas recebeu " + tipo);
+        }
+        return numerico(tipo) ? tipo : erroTipo(u.pos(), "operador '-' precisa de número, mas recebeu " + tipo);
+    }
+
+    // ---------- regras de tipo ----------
+
+    private static boolean numerico(Tipo t) {
+        return t == INT || t == REAL;
+    }
+
+    private static boolean ambosNumericos(Tipo a, Tipo b) {
+        return numerico(a) && numerico(b);
+    }
+
+    /** int com int dá int; se um dos dois for real, dá real */
+    private static Tipo maior(Tipo a, Tipo b) {
+        return a == REAL || b == REAL ? REAL : INT;
+    }
+
+    /** == e != : números entre si, ou dois primitivos iguais (logico, caractere, cadeia) */
+    private static boolean comparaveis(Tipo a, Tipo b) {
+        return ambosNumericos(a, b) || (a == b && a instanceof Tipo.Primitivo && a != VAZIO);
+    }
+
+    private static String exigencia(String op) {
+        return switch (op) {
+            case "+", "-", "*", "/", "^" -> "números";
+            case "div", "mod" -> "int";
+            case "<", ">", "<=", ">=" -> "números ou caracteres";
+            case "==", "!=" -> "valores do mesmo tipo";
+            default -> "logico";
+        };
+    }
+
+    /** O valor cabe no destino? Tipos iguais, ou int dentro de real (promoção). ERRO sempre cabe, para não repetir erro. */
+    private static boolean podeAtribuir(Tipo destino, Tipo valor) {
+        return destino == ERRO || valor == ERRO || destino.equals(valor) || (destino == REAL && valor == INT);
+    }
+
+    private void conferirAtribuicao(Tipo destino, Tipo valor, Posicao pos, String alvo) {
+        if (!podeAtribuir(destino, valor)) {
+            erro(pos, "tipo incompatível: " + alvo + " é " + destino + " e o valor é " + valor);
+        }
+    }
+
+    /** Registra erro se o tipo encontrado não for o esperado (e não for ERRO, que já foi reportado). */
+    private void exigir(Tipo esperado, Tipo encontrado, Posicao pos, String oQue) {
+        if (encontrado != ERRO && encontrado != esperado) {
+            erro(pos, oQue + " precisa ser " + esperado + ", mas é " + encontrado);
+        }
+    }
+
+    /** literal 0 ou 0.0, ou constante que vale 0 */
+    private boolean ehZero(Expressao e) {
+        if (e instanceof Expressao.Literal l && l.tipoToken() == TipoToken.LITERAL_REAL) {
+            return Double.parseDouble(l.texto()) == 0;
+        }
+        return valorInteiro(e) instanceof Integer v && v == 0;
+    }
+
+    /** turma[i].nome vira "turma[...].nome" nas mensagens */
+    private static String descrever(Expressao.Variavel v) {
+        StringBuilder texto = new StringBuilder(v.nome());
+        for (Expressao.Seletor seletor : v.seletores()) {
+            texto.append(switch (seletor) {
+                case Expressao.Seletor.Indice i -> "[...]";
+                case Expressao.Seletor.Campo c -> "." + c.nome();
+            });
+        }
+        return texto.toString();
     }
 
     // =====================================================================

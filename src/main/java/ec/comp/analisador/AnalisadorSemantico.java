@@ -12,6 +12,10 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Collection;
+import java.util.Comparator;
+import java.util.HashSet;
+import java.util.Set;
 
 
 import ec.comp.ast.Bloco;
@@ -26,6 +30,7 @@ import ec.comp.semantico.ErroSemantico;
 import ec.comp.semantico.Simbolo;
 import ec.comp.semantico.TabelaDeSimbolos;
 import ec.comp.semantico.Tipo;
+import ec.comp.semantico.AvisoSemantico;
 
 /**
  * Analisador semântico da Colombe: percorre a AST e confere as regras que a
@@ -36,9 +41,16 @@ import ec.comp.semantico.Tipo;
  */
 public class AnalisadorSemantico {
 
-    private final TabelaDeSimbolos tabela = new TabelaDeSimbolos();
+       private final TabelaDeSimbolos tabela = new TabelaDeSimbolos();
     private final List<ErroSemantico> erros = new ArrayList<>();
+    private final List<AvisoSemantico> avisos = new ArrayList<>();
+    /** símbolos que apareceram em algum uso (para avisar os que nunca foram usados) */
+    private final Set<Simbolo> usados = new HashSet<>();
     private String nomePrograma;
+
+    /** módulo cujo corpo está sendo analisado (null no bloco principal) */
+    private Simbolo.Modulo moduloAtual;
+    private boolean encontrouRetorna;
 
     /** Analisa o programa inteiro e devolve os erros (lista vazia = programa válido). */
     public List<ErroSemantico> analisar(Programa programa) {
@@ -49,9 +61,15 @@ public class AnalisadorSemantico {
         }
         tabela.abrirEscopo();                           // escopo do bloco principal
         analisarBloco(programa.principal());
-        tabela.fecharEscopo();
-        tabela.fecharEscopo();
+        avisarNaoUsados(tabela.fecharEscopo());
+        avisarNaoUsados(tabela.fecharEscopo());
+        avisos.sort(Comparator.comparing((AvisoSemantico a) -> a.pos().linha()).thenComparing(a -> a.pos().coluna()));
         return erros;
+    }
+
+    /** Avisos gerados na última análise (não impedem o programa de ser válido). */
+    public List<AvisoSemantico> getAvisos() {
+        return avisos;
     }
 
     // =====================================================================
@@ -98,14 +116,21 @@ public class AnalisadorSemantico {
             parametros.add(new Simbolo.Parametro(p.nome(), p.pos(), resolverTipo(p.tipo()), p.ref()));
         }
         // declara ANTES de analisar o corpo: assim o módulo pode chamar a si mesmo (recursão)
-        declarar(new Simbolo.Modulo(m.nome(), m.pos(), parametros, resolverTipo(m.retorno())));
+        Simbolo.Modulo modulo = new Simbolo.Modulo(m.nome(), m.pos(), parametros, resolverTipo(m.retorno()));
+        declarar(modulo);
 
         tabela.abrirEscopo();                           // parâmetros + variáveis locais
         for (Simbolo.Parametro p : parametros) {
             declarar(new Simbolo.Variavel(p.nome(), p.pos(), p.tipo()));
         }
+        moduloAtual = modulo;
+        encontrouRetorna = false;
         analisarBloco(m.corpo());
-        tabela.fecharEscopo();
+        if (!encontrouRetorna && modulo.retorno() != VAZIO && modulo.retorno() != ERRO) {
+            erro(m.pos(), "o módulo '" + m.nome() + "' devolve " + modulo.retorno() + ", mas não tem retorna");
+        }
+        moduloAtual = null;
+        avisarNaoUsados(tabela.fecharEscopo());
     }
 
     /** bloco = { declaracao_variavel } , { comando } ; */
@@ -127,7 +152,7 @@ public class AnalisadorSemantico {
         }
     }
 
-        // =====================================================================
+    // =====================================================================
     //  Comandos
     // =====================================================================
 
@@ -171,7 +196,19 @@ public class AnalisadorSemantico {
                     }
                 }
             }
-            case Comando.Retorna r -> tipoDe(r.valor());   // Módulo 9: conferir com o tipo do módulo
+            case Comando.Retorna r -> analisarRetorna(r);        }
+    }
+
+    /** retorna: só dentro de módulo que não seja vazio, com valor compatível com o tipo de retorno */
+    private void analisarRetorna(Comando.Retorna r) {
+        Tipo valor = tipoDe(r.valor());
+        if (moduloAtual == null) {
+            erro(r.pos(), "retorna só pode ser usado dentro de um módulo");
+        } else if (moduloAtual.retorno() == VAZIO) {
+            erro(r.pos(), "o módulo '" + moduloAtual.nome() + "' é vazio e não pode retornar valor");
+        } else {
+            encontrouRetorna = true;
+            conferirAtribuicao(moduloAtual.retorno(), valor, r.pos(), "o retorno de '" + moduloAtual.nome() + "'");
         }
     }
 
@@ -193,10 +230,11 @@ public class AnalisadorSemantico {
         return switch (e) {
             case Expressao.Literal l -> tipoDoLiteral(l);
             case Expressao.Variavel v -> tipoDaVariavel(v);
-            case Expressao.Chamada c -> tipoDaChamada(c);
+            case Expressao.Chamada c -> valorDaChamada(c);
             case Expressao.Binaria b -> tipoDaBinaria(b);
             case Expressao.Unaria u -> tipoDaUnaria(u);
             case Expressao.Incremento i -> tipoDoIncremento(i.pos(), i.operador(), i.alvo());
+
         };
     }
 
@@ -213,8 +251,8 @@ public class AnalisadorSemantico {
     /** Nome da variável e depois cada seletor, da esquerda para a direita: turma -> [i] -> .nome */
     private Tipo tipoDaVariavel(Expressao.Variavel v) {
         Tipo tipo = switch (tabela.buscar(v.nome())) {
-            case Simbolo.Variavel s -> s.tipo();
-            case Simbolo.Constante c -> c.tipo();
+            case Simbolo.Variavel s -> usar(s, s.tipo());
+            case Simbolo.Constante c -> usar(c, c.tipo());
             case null -> erroTipo(v.pos(), "'" + v.nome() + "' não declarado");
             case Simbolo outro -> erroTipo(v.pos(), "'" + v.nome() + "' é " + outro.categoria() + ", não uma variável");
         };
@@ -266,14 +304,58 @@ public class AnalisadorSemantico {
                 + descrever(alvo) + "' é " + tipo);
     }
 
-    /** Chamada de módulo. O Módulo 9 acrescenta: argumentos x parâmetros e módulo vazio em expressão. */
+    /** Chamada de módulo (como comando ou como valor): o módulo existe? os argumentos batem? */
     private Tipo tipoDaChamada(Expressao.Chamada c) {
         List<Tipo> argumentos = c.argumentos().stream().map(this::tipoDe).toList();
         return switch (tabela.buscar(c.nome())) {
-            case Simbolo.Modulo m -> m.retorno();
+            case Simbolo.Modulo m -> {
+                conferirArgumentos(c, m, argumentos);
+                yield usar(m, m.retorno());
+            }
             case null -> erroTipo(c.pos(), "módulo '" + c.nome() + "' não declarado");
             case Simbolo outro -> erroTipo(c.pos(), "'" + c.nome() + "' é " + outro.categoria() + ", não um módulo");
         };
+    }
+
+    /** Chamada usada como VALOR (dentro de expressão): módulo vazio não devolve nada. */
+    private Tipo valorDaChamada(Expressao.Chamada c) {
+        Tipo retorno = tipoDaChamada(c);
+        if (retorno == VAZIO) {
+            return erroTipo(c.pos(), "o módulo '" + c.nome() + "' é vazio e não devolve valor");
+        }
+        return retorno;
+    }
+
+    /** Quantidade e tipo dos argumentos; argumento de parâmetro ref precisa ser variável (e não constante). */
+    private void conferirArgumentos(Expressao.Chamada c, Simbolo.Modulo m, List<Tipo> argumentos) {
+        List<Simbolo.Parametro> parametros = m.parametros();
+        if (argumentos.size() != parametros.size()) {
+            erro(c.pos(), "o módulo '" + m.nome() + "' espera " + parametros.size()
+                    + " argumento(s), mas recebeu " + argumentos.size());
+            return;
+        }
+        for (int i = 0; i < parametros.size(); i++) {
+            Simbolo.Parametro parametro = parametros.get(i);
+            Expressao argumento = c.argumentos().get(i);
+            Tipo tipo = argumentos.get(i);
+            if (!parametro.ref()) {                                     // por valor: vale a regra da atribuição
+                if (!podeAtribuir(parametro.tipo(), tipo)) {
+                    erroArgumento(m, i, argumento, tipo);
+                }
+            } else if (!(argumento instanceof Expressao.Variavel v)) {  // por referência: precisa ser variável
+                erro(argumento.pos(), "o parâmetro '" + parametro.nome() + "' é ref: o argumento precisa ser uma variável");
+            } else if (tabela.buscar(v.nome()) instanceof Simbolo.Constante) {
+                erro(argumento.pos(), "a constante '" + v.nome() + "' não pode ser passada para o parâmetro ref '"
+                        + parametro.nome() + "'");
+            } else if (!mesmoTipo(parametro.tipo(), tipo)) {            // ... e do MESMO tipo
+                erroArgumento(m, i, argumento, tipo);
+            }
+        }
+    }
+
+    private void erroArgumento(Simbolo.Modulo m, int i, Expressao argumento, Tipo tipo) {
+        erro(argumento.pos(), "o argumento " + (i + 1) + " de '" + m.nome() + "' deveria ser "
+                + m.parametros().get(i).tipo() + ", mas é " + tipo);
     }
 
     private Tipo tipoDaBinaria(Expressao.Binaria b) {
@@ -347,6 +429,11 @@ public class AnalisadorSemantico {
         return destino == ERRO || valor == ERRO || destino.equals(valor) || (destino == REAL && valor == INT);
     }
 
+    /** ref exige o MESMO tipo: o módulo vai escrever na variável do chamador */
+    private static boolean mesmoTipo(Tipo a, Tipo b) {
+        return a == ERRO || b == ERRO || a.equals(b);
+    }
+
     private void conferirAtribuicao(Tipo destino, Tipo valor, Posicao pos, String alvo) {
         if (!podeAtribuir(destino, valor)) {
             erro(pos, "tipo incompatível: " + alvo + " é " + destino + " e o valor é " + valor);
@@ -411,7 +498,10 @@ public class AnalisadorSemantico {
         }
         String nome = tamanho.texto();
         return switch (tabela.buscar(nome)) {
-            case Simbolo.Constante c when c.tipo() == INT -> c.valor() == null ? 0 : conferirPositivo(tamanho, c.valor());
+            case Simbolo.Constante c when c.tipo() == INT -> {
+                usar(c, c.tipo());
+                yield c.valor() == null ? 0 : conferirPositivo(tamanho, c.valor());
+            }
             case Simbolo.Constante c -> erroTamanho(tamanho, "a constante '" + nome + "' é " + c.tipo() + "; o tamanho precisa ser int");
             case null -> erroTamanho(tamanho, "'" + nome + "' não declarado");
             case Simbolo outro -> erroTamanho(tamanho, "o tamanho precisa ser uma constante, e '" + nome + "' é " + outro.categoria());
@@ -437,6 +527,34 @@ public class AnalisadorSemantico {
                     && tabela.buscar(v.nome()) instanceof Simbolo.Constante c -> c.valor();
             default -> null;
         };
+    }
+
+    // =====================================================================
+    //  Avisos: declarado e nunca usado
+    // =====================================================================
+
+    /** Marca o símbolo como usado e devolve o tipo (para usar dentro de expressões). */
+    private Tipo usar(Simbolo simbolo, Tipo tipo) {
+        usados.add(simbolo);
+        return tipo;
+    }
+
+    /** Chamado ao fechar um escopo: avisa o que foi declarado nele e nunca usado. */
+    private void avisarNaoUsados(Collection<Simbolo> simbolos) {
+        for (Simbolo simbolo : simbolos) {
+            if (usados.contains(simbolo)) {
+                continue;
+            }
+            String descricao = switch (simbolo) {
+                case Simbolo.Variavel v -> "a variável '" + v.nome() + "' nunca é usada";
+                case Simbolo.Constante c -> "a constante '" + c.nome() + "' nunca é usada";
+                case Simbolo.Modulo m -> "o módulo '" + m.nome() + "' nunca é chamado";
+                case Simbolo.Registro r -> null;        // registro sem uso não gera aviso
+            };
+            if (descricao != null) {
+                avisos.add(new AvisoSemantico(simbolo.pos(), descricao));
+            }
+        }
     }
 
     // =====================================================================

@@ -15,7 +15,7 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        java: [17, 25]   # o pom exige Java 17+; testa no mínimo e no LTS atual
+        java: [21, 25]   # o pom exige Java 21+; testa no mínimo e no LTS atual
     name: Java ${{ matrix.java }}
 
     steps:

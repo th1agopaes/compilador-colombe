@@ -17,9 +17,9 @@
   <properties>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
     <project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
-    <!-- "release" garante que o código só use a API do Java 17:
-         compila e roda no Java 17, 21 ou 25 -->
-    <maven.compiler.release>17</maven.compiler.release>
+    <!-- "release" garante que o código só use a API do Java 21:
+         compila e roda no Java 21 ou 25 -->
+    <maven.compiler.release>21</maven.compiler.release>
   </properties>
 
   <dependencies>

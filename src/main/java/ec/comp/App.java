@@ -17,21 +17,26 @@ import java.util.Scanner;
 import java.util.List;
 
 import ec.comp.analisador.AnalisadorLexico;
+import ec.comp.analisador.AnalisadorSemantico;
 import ec.comp.analisador.AnalisadorSintatico;
+import ec.comp.ast.Programa;
 import ec.comp.model.ErroLexico;
 import ec.comp.model.ErroSintatico;
 import ec.comp.model.TipoToken;
 import ec.comp.model.Token;
+import ec.comp.semantico.AvisoSemantico;
+import ec.comp.semantico.ErroSemantico;
 
 /**
- * Programa principal do analisador léxico da Colombe.
+ *  * Programa principal do compilador Colombe: léxico -> sintático -> semântico.
  *
  * Duas formas de informar o arquivo:
  *   1. Linha de comando:   java -jar colombe.jar programa.cb
  *   2. Sem argumento:      java -jar colombe.jar
  *                          -> o programa pergunta o nome do arquivo.
  *
- * Código de saída: 0 = sem erros | 1 = erros léxicos | 2 = erro de uso/arquivo | 3 = erro sintático.
+ * Código de saída: 0 = sem erros | 1 = erros léxicos | 2 = erro de uso/arquivo
+ *                  | 3 = erro sintático | 4 = erros semânticos.
  **/
 public final class App {
 
@@ -39,6 +44,7 @@ public final class App {
     static final int SAIDA_ERRO_LEXICO = 1;
     static final int SAIDA_ERRO_USO = 2;
     static final int SAIDA_ERRO_SINTATICO = 3;
+    static final int SAIDA_ERRO_SEMANTICO = 4;
 
     // Para onde o programa escreve. No main são o console; nos testes,
     // são trocados por buffers em memória para conferir a saída.
@@ -87,7 +93,11 @@ public final class App {
         if (tokens == null) {
             return SAIDA_ERRO_LEXICO;
         }
-        return analisarSintatico(tokens) ? SAIDA_OK : SAIDA_ERRO_SINTATICO;
+        Programa programa = analisarSintatico(tokens);
+        if (programa == null) {
+            return SAIDA_ERRO_SINTATICO;
+        }
+        return analisarSemantico(programa) ? SAIDA_OK : SAIDA_ERRO_SEMANTICO;
     }
 
     /** Executa o léxico e imprime tokens, resumo e erros. Retorna os tokens, ou null se houve erro. */
@@ -97,7 +107,7 @@ public final class App {
         Map<TipoToken, Integer> contagem = new EnumMap<>(TipoToken.class);
 
         out.println("==============================================================");
-        out.println(" Analisador Léxico - Linguagem Colombe");
+        out.println(" Compilador Colombe");
         out.println(" Arquivo: " + arquivo);
         out.println("==============================================================");
         out.println(" LIN:COL   TOKEN");
@@ -129,15 +139,34 @@ public final class App {
     }
 
     /** Executa o sintático sobre os tokens. Retorna true se o programa segue a gramática. */
-    private boolean analisarSintatico(List<Token> tokens) {
+    /** Executa o sintático sobre os tokens. Devolve a AST, ou null se houve erro. */
+    private Programa analisarSintatico(List<Token> tokens) {
         try {
-            new AnalisadorSintatico(tokens).parsePrograma();
+            Programa programa = new AnalisadorSintatico(tokens).parsePrograma();
             out.println(" Análise sintática concluída sem erros.");
-            return true;
+            return programa;
         } catch (ErroSintatico erro) {
             out.println(" " + erro);
-            return false;
+            return null;
         }
+    }
+
+    /** Executa o semântico sobre a AST e imprime avisos e erros. Retorna true se não houve erro. */
+    private boolean analisarSemantico(Programa programa) {
+        AnalisadorSemantico semantico = new AnalisadorSemantico();
+        List<ErroSemantico> erros = semantico.analisar(programa);
+        for (AvisoSemantico aviso : semantico.getAvisos()) {
+            out.println(" " + aviso);
+        }
+        if (erros.isEmpty()) {
+            out.println(" Análise semântica concluída sem erros.");
+            return true;
+        }
+        out.println(" " + erros.size() + " erro(s) semântico(s) encontrado(s):");
+        for (ErroSemantico erro : erros) {
+            out.println("   " + erro);
+        }
+        return false;
     }
 
     /** Pergunta o nome do arquivo até receber um válido (ou o usuário digitar "sair"). */

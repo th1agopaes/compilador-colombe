@@ -144,4 +144,183 @@ public class AnalisadorSemanticoTest {
                         var m1: matriz[2][K] de int
                         """)));
     }
+
+        // ---------- nomes em uso ----------
+
+    @Test
+    public void rejeitaNomeNaoDeclaradoOuDeCategoriaErrada() {
+        assertEquals(List.of(
+                "4: 'b' não declarado",
+                "5: 'c' não declarado",
+                "6: módulo 'f' não declarado",
+                "7: 'a' é uma variável, não um módulo"),
+                erros("""
+                        programa Teste
+                        inicio
+                        var a: int
+                        b = 1
+                        a = c + 1
+                        f(a)
+                        a(1)
+                        fim
+                        """));
+    }
+
+    @Test
+    public void naoGeraErrosEmCascata() {
+        assertEquals(List.of("4: 'y' não declarado"), erros("""
+                programa Teste
+                inicio
+                var a: int
+                a = (y + 1) * 2 / 3 div 4
+                fim
+                """));
+    }
+
+    // ---------- tipos das expressões ----------
+
+    @Test
+    public void conferirTiposDosOperadores() {
+        assertEquals(List.of(
+                "9: tipo incompatível: 'i' é int e o valor é real",
+                "10: operador 'div' precisa de int, mas recebeu real e int",
+                "12: operador '<' precisa de números ou caracteres, mas recebeu cadeia e cadeia",
+                "13: operador 'nao' precisa de logico, mas recebeu int",
+                "14: operador '-' precisa de número, mas recebeu cadeia",
+                "15: operador 'ou' precisa de logico, mas recebeu int e logico"),
+                erros("""
+                        programa Teste
+                        inicio
+                        var i: int
+                        var r: real
+                        var l: logico
+                        var s: cadeia
+                        r = i + r * 2
+                        r = i / 2
+                        i = i / 2
+                        i = r div 2
+                        l = i < r e s == "a"
+                        l = s < "b"
+                        l = nao i
+                        i = -s
+                        l = i ou l
+                        fim
+                        """));
+    }
+
+    @Test
+    public void conferirValorInicialEConstantes() {
+        assertEquals(List.of(
+                "2: tipo incompatível: 'i' é int e o valor é real",
+                "5: tipo incompatível: a constante 'PI' é int e o valor é real",
+                "7: a constante 'N' não pode ser alterada",
+                "8: a constante 'N' não pode ser alterada"),
+                erros("""
+                        programa Teste
+                        var i: int = 3.5
+                        var r: real = 3
+                        const N: int = 2
+                        const PI: int = 3.14
+                        inicio
+                        N = 3
+                        N++
+                        fim
+                        """));
+    }
+
+    @Test
+    public void rejeitaDivisaoPorZero() {
+        assertEquals(List.of("2: divisão por zero", "3: divisão por zero"), erros(comGlobais("""
+                var x: real = 1 / 0
+                var y: int = 5 mod 0
+                """)));
+    }
+
+    // ---------- seletores ----------
+
+    @Test
+    public void conferirIndicesECampos() {
+        assertEquals(List.of(
+                "13: o registro 'Aluno' não tem o campo 'idade'",
+                "14: [ ] só pode ser usado em vetor ou matriz, e o valor é int",
+                "15: '.nome' só pode ser usado em registro, e o valor é vetor[2] de Aluno",
+                "16: o índice precisa ser int, mas é real",
+                "17: tipo incompatível: 'turma[...]' é Aluno e o valor é int"),
+                erros("""
+                        programa Teste
+                        registro Aluno
+                            nome: cadeia
+                            notas: vetor[3] de real
+                        fim
+                        var turma: vetor[2] de Aluno
+                        var m: matriz[2][2] de int
+                        var x: int
+                        inicio
+                        turma[0].nome = "Ana"
+                        turma[1].notas[2] = 7.5
+                        m[0][1] = 3
+                        x = turma[0].idade
+                        x = x[0]
+                        x = turma.nome
+                        x = m[1.5][0]
+                        turma[0] = 1
+                        fim
+                        """));
+    }
+
+    // ---------- comandos ----------
+
+    @Test
+    public void conferirCondicoesELacos() {
+        assertEquals(List.of(
+                "6: a condição do se precisa ser logico, mas é int",
+                "11: a condição do repita precisa ser logico, mas é int",
+                "12: a variável de controle do para precisa ser int, mas é real",
+                "14: o fim do para precisa ser int, mas é real",
+                "17: operador '++' precisa de variável numérica, mas 's' é cadeia"),
+                erros("""
+                        programa Teste
+                        inicio
+                        var i: int
+                        var r: real
+                        var s: cadeia
+                        se i entao
+                        fimse
+                        enquanto r > 0 faca
+                        fimenquanto
+                        repita
+                        ate i
+                        para r de 0 ate 10 faca
+                        fimpara
+                        para i de 0 ate 2.5 faca
+                        fimpara
+                        r--
+                        s++
+                        fim
+                        """));
+    }
+
+    @Test
+    public void leiaEEscreveSoComPrimitivos() {
+        assertEquals(List.of(
+                "10: leia só lê valores primitivos, e o alvo é P",
+                "11: a constante 'K' não pode ser alterada",
+                "13: escreve só mostra valores primitivos, e este é vetor[2] de int"),
+                erros("""
+                        programa Teste
+                        registro P
+                            x: int
+                        fim
+                        var p: P
+                        var v: vetor[2] de int
+                        const K: int = 1
+                        inicio
+                        leia(p.x)
+                        leia(p)
+                        leia(K)
+                        escreve("x = ", p.x, v[0])
+                        escreve(v)
+                        fim
+                        """));
+    }
 }

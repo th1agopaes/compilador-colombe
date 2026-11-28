@@ -1,7 +1,10 @@
 package ec.comp.analisador;
 
+import java.util.ArrayList;
 import java.util.List;
 
+import ec.comp.ast.Expressao;
+import ec.comp.ast.Posicao;
 import ec.comp.model.ErroSintatico;
 import ec.comp.model.TipoToken;
 import ec.comp.model.Token;
@@ -401,112 +404,129 @@ public class AnalisadorSintatico {
     // ---------- variáveis e chamadas ----------
 
     /** variavel = identificador , { seletor } ; */
-    private void parseVariavel() {
-        consumir(TipoToken.IDENTIFICADOR);
-        parseSeletores();
+    private Expressao.Variavel parseVariavel() {
+        Token nome = consumir(TipoToken.IDENTIFICADOR);
+        return new Expressao.Variavel(Posicao.de(nome), nome.getToken(), parseSeletores());
     }
 
     /** { seletor }  -- repete enquanto vier "[" ou "." */
-    private void parseSeletores() {
+    private List<Expressao.Seletor> parseSeletores() {
+        List<Expressao.Seletor> seletores = new ArrayList<>();
         while (verificar(TipoToken.DELIMITADOR, "[", ".")) {
-            parseSeletor();
+            seletores.add(parseSeletor());
         }
+        return seletores;
     }
 
     /** seletor = "[" , expressao , "]" | "." , identificador ; */
-    private void parseSeletor() {
+    private Expressao.Seletor parseSeletor() {
         if (verificar(TipoToken.DELIMITADOR, "[")) {   // índice: v[i]
-            avancar();
-            parseExpressao();
+            Token abre = avancar();
+            Expressao indice = parseExpressao();
             consumir(TipoToken.DELIMITADOR, "]");
+            return new Expressao.Seletor.Indice(Posicao.de(abre), indice);
         } else {                                        // campo: aluno.nome
             consumir(TipoToken.DELIMITADOR, ".");
-            consumir(TipoToken.IDENTIFICADOR);
+            Token campo = consumir(TipoToken.IDENTIFICADOR);
+            return new Expressao.Seletor.Campo(Posicao.de(campo), campo.getToken());
         }
     }
 
     /** "(" , [ lista_argumentos ] , ")"  -- parte da chamada de módulo */
-    private void parseArgumentos() {
+    private List<Expressao> parseArgumentos() {
         consumir(TipoToken.DELIMITADOR, "(");
-        if (!verificar(TipoToken.DELIMITADOR, ")")) {   // [ lista_argumentos ]
-            parseListaArgumentos();
-        }
+        List<Expressao> argumentos = verificar(TipoToken.DELIMITADOR, ")")
+                ? List.of()                             // [ lista_argumentos ] ausente
+                : parseListaArgumentos();
         consumir(TipoToken.DELIMITADOR, ")");
+        return argumentos;
     }
 
     /** lista_argumentos = expressao , { "," , expressao } ; */
-    private void parseListaArgumentos() {
-        parseExpressao();
+    private List<Expressao> parseListaArgumentos() {
+        List<Expressao> expressoes = new ArrayList<>();
+        expressoes.add(parseExpressao());
         while (verificar(TipoToken.DELIMITADOR, ",")) {
             avancar();
-            parseExpressao();
+            expressoes.add(parseExpressao());
         }
+        return expressoes;
     }
 
     // ---------- expressões (nível 8 = menor precedência ... nível 1 = maior) ----------
+    // Cada laço { op , operando } junta o resultado anterior como filho ESQUERDO:
+    // a - b - c vira (a - b) - c, ou seja, associatividade à esquerda.
 
     /** expressao = expr_e , { ( "ou" | "xou" ) , expr_e } ;   (nível 8) */
-    private void parseExpressao() {
-        parseExprE();
+    private Expressao parseExpressao() {
+        Expressao esquerda = parseExprE();
         while (verificar(TipoToken.PALAVRA_RESERVADA, "ou", "xou")) {
-            avancar();
-            parseExprE();
+            Token op = avancar();
+            esquerda = new Expressao.Binaria(Posicao.de(op), op.getToken(), esquerda, parseExprE());
         }
+        return esquerda;
     }
 
     /** expr_e = expr_igualdade , { "e" , expr_igualdade } ;   (nível 7) */
-    private void parseExprE() {
-        parseExprIgualdade();
+    private Expressao parseExprE() {
+        Expressao esquerda = parseExprIgualdade();
         while (verificar(TipoToken.PALAVRA_RESERVADA, "e")) {
-            avancar();
-            parseExprIgualdade();
+            Token op = avancar();
+            esquerda = new Expressao.Binaria(Posicao.de(op), op.getToken(), esquerda, parseExprIgualdade());
         }
+        return esquerda;
     }
 
     /** expr_igualdade = expr_relacional , [ ( "==" | "!=" ) , expr_relacional ] ;   (nível 6) */
-    private void parseExprIgualdade() {
-        parseExprRelacional();
+    private Expressao parseExprIgualdade() {
+        Expressao esquerda = parseExprRelacional();
         if (verificar(TipoToken.OPERADOR, "==", "!=")) {      // [ ] -> if: não encadeia
-            avancar();
-            parseExprRelacional();
+            Token op = avancar();
+            return new Expressao.Binaria(Posicao.de(op), op.getToken(), esquerda, parseExprRelacional());
         }
+        return esquerda;
     }
 
     /** expr_relacional = expr_aditiva , [ ( "<" | ">" | "<=" | ">=" ) , expr_aditiva ] ;   (nível 5) */
-    private void parseExprRelacional() {
-        parseExprAditiva();
+    private Expressao parseExprRelacional() {
+        Expressao esquerda = parseExprAditiva();
         if (verificar(TipoToken.OPERADOR, "<", ">", "<=", ">=")) {
-            avancar();
-            parseExprAditiva();
+            Token op = avancar();
+            return new Expressao.Binaria(Posicao.de(op), op.getToken(), esquerda, parseExprAditiva());
         }
+        return esquerda;
     }
 
     /** expr_aditiva = expr_multiplicativa , { ( "+" | "-" ) , expr_multiplicativa } ;   (nível 4) */
-    private void parseExprAditiva() {
-        parseExprMultiplicativa();
+    private Expressao parseExprAditiva() {
+        Expressao esquerda = parseExprMultiplicativa();
         while (verificar(TipoToken.OPERADOR, "+", "-")) {
-            avancar();
-            parseExprMultiplicativa();
+            Token op = avancar();
+            esquerda = new Expressao.Binaria(Posicao.de(op), op.getToken(), esquerda, parseExprMultiplicativa());
         }
+        return esquerda;
     }
 
     /** expr_multiplicativa = expr_potencia , { ( "*" | "/" | "div" | "mod" ) , expr_potencia } ;   (nível 3) */
-    private void parseExprMultiplicativa() {
-        parseExprPotencia();
+    private Expressao parseExprMultiplicativa() {
+        Expressao esquerda = parseExprPotencia();
         while (verificar(TipoToken.OPERADOR, "*", "/")
                 || verificar(TipoToken.PALAVRA_RESERVADA, "div", "mod")) {
-            avancar();
-            parseExprPotencia();
+            Token op = avancar();
+            esquerda = new Expressao.Binaria(Posicao.de(op), op.getToken(), esquerda, parseExprPotencia());
         }
+        return esquerda;
     }
 
     /** expr_potencia = expr_unaria , [ "^" , expr_potencia ] ;   (nível 2) */
-    private void parseExprPotencia() {
-        parseExprUnaria();
+    private Expressao parseExprPotencia() {
+        Expressao base = parseExprUnaria();
         if (verificar(TipoToken.OPERADOR, "^")) {
-            avancar();
-            parseExprPotencia();          // chama a si mesma: 2^3^2 = 2^(3^2)
+            Token op = avancar();
+            // chama a si mesma: o resto vira filho DIREITO -> 2^3^2 = 2^(3^2)
+            return new Expressao.Binaria(Posicao.de(op), op.getToken(), base, parseExprPotencia());
         }
+        return base;
     }
 
     /**
@@ -514,15 +534,15 @@ public class AnalisadorSintatico {
      *             | ( "++" | "--" ) , variavel
      *             | primario ;   (nível 1)
      */
-    private void parseExprUnaria() {
+    private Expressao parseExprUnaria() {
         if (verificar(TipoToken.PALAVRA_RESERVADA, "nao") || verificar(TipoToken.OPERADOR, "-")) {
-            avancar();
-            parseExprUnaria();
+            Token op = avancar();
+            return new Expressao.Unaria(Posicao.de(op), op.getToken(), parseExprUnaria());
         } else if (verificar(TipoToken.OPERADOR, "++", "--")) {
-            avancar();
-            parseVariavel();
+            Token op = avancar();
+            return new Expressao.Incremento(Posicao.de(op), op.getToken(), true, parseVariavel());
         } else {
-            parsePrimario();
+            return parsePrimario();
         }
     }
 
@@ -532,23 +552,27 @@ public class AnalisadorSintatico {
      *          | identificador , ( "(" , [ lista_argumentos ] , ")"
      *                            | { seletor } , [ "++" | "--" ] ) ;
      */
-    private void parsePrimario() {
+    private Expressao parsePrimario() {
         if (verificarLiteral()) {
-            avancar();
+            Token literal = avancar();
+            return new Expressao.Literal(Posicao.de(literal), literal.getTipoToken(), literal.getToken());
         } else if (verificar(TipoToken.DELIMITADOR, "(")) {
             avancar();
-            parseExpressao();
+            Expressao dentro = parseExpressao();
             consumir(TipoToken.DELIMITADOR, ")");
+            return dentro;                                   // parênteses não viram nó
         } else if (verificar(TipoToken.IDENTIFICADOR)) {
-            avancar();
+            Token nome = avancar();
             if (verificar(TipoToken.DELIMITADOR, "(")) {     // chamada: somar(a, b)
-                parseArgumentos();
-            } else {                                         // variável: turma[i].nome
-                parseSeletores();
-                if (verificar(TipoToken.OPERADOR, "++", "--")) {   // [ "++" | "--" ]
-                    avancar();
-                }
+                return new Expressao.Chamada(Posicao.de(nome), nome.getToken(), parseArgumentos());
             }
+            Expressao.Variavel variavel =                    // variável: turma[i].nome
+                    new Expressao.Variavel(Posicao.de(nome), nome.getToken(), parseSeletores());
+            if (verificar(TipoToken.OPERADOR, "++", "--")) { // [ "++" | "--" ]
+                Token op = avancar();
+                return new Expressao.Incremento(Posicao.de(op), op.getToken(), false, variavel);
+            }
+            return variavel;
         } else {
             throw erro("uma expressão");
         }

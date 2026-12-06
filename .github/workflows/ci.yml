@@ -35,6 +35,9 @@ jobs:
       - name: Rodar o compilador no programa exemplo
         run: java -jar target/colombe.jar exemplos/registro-alunos.cb
 
+      - name: Executar o Python gerado
+        run: python3 exemplos/registro-alunos.py
+
       - name: Guardar o jar gerado
         if: matrix.java == 25
         uses: actions/upload-artifact@v4

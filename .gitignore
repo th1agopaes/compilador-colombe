@@ -21,3 +21,6 @@ desktop.ini
 *.log
 # zip de entrega (gerado com git archive, não versionar)
 *.zip
+
+# código gerado pelo compilador
+exemplos/*.py

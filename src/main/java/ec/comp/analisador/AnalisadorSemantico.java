@@ -1,5 +1,7 @@
 package ec.comp.analisador;
 
+
+
 import static ec.comp.semantico.Tipo.Primitivo.CADEIA;
 import static ec.comp.semantico.Tipo.Primitivo.CARACTERE;
 import static ec.comp.semantico.Tipo.Primitivo.ERRO;
@@ -16,6 +18,8 @@ import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.Set;
+import java.util.IdentityHashMap;
+
 
 
 import ec.comp.ast.Bloco;
@@ -47,6 +51,8 @@ public class AnalisadorSemantico {
     /** símbolos que apareceram em algum uso (para avisar os que nunca foram usados) */
     private final Set<Simbolo> usados = new HashSet<>();
     private String nomePrograma;
+    /** tipo calculado de cada expressão: o gerador de código usa (AST decorada) */
+    private final Map<Expressao, Tipo> tipos = new IdentityHashMap<>();
 
     /** módulo cujo corpo está sendo analisado (null no bloco principal) */
     private Simbolo.Modulo moduloAtual;
@@ -70,6 +76,11 @@ public class AnalisadorSemantico {
     /** Avisos gerados na última análise (não impedem o programa de ser válido). */
     public List<AvisoSemantico> getAvisos() {
         return avisos;
+    }
+
+    /** Tipo de cada expressão da última análise (chave = o próprio nó da AST). */
+    public Map<Expressao, Tipo> getTipos() {
+        return tipos;
     }
 
     // =====================================================================
@@ -227,15 +238,16 @@ public class AnalisadorSemantico {
     // =====================================================================
 
     private Tipo tipoDe(Expressao e) {
-        return switch (e) {
+        Tipo tipo = switch (e) {
             case Expressao.Literal l -> tipoDoLiteral(l);
             case Expressao.Variavel v -> tipoDaVariavel(v);
             case Expressao.Chamada c -> valorDaChamada(c);
             case Expressao.Binaria b -> tipoDaBinaria(b);
             case Expressao.Unaria u -> tipoDaUnaria(u);
             case Expressao.Incremento i -> tipoDoIncremento(i.pos(), i.operador(), i.alvo());
-
         };
+        tipos.put(e, tipo);
+        return tipo;
     }
 
     private static Tipo tipoDoLiteral(Expressao.Literal l) {
@@ -262,6 +274,7 @@ public class AnalisadorSemantico {
                 case Expressao.Seletor.Campo c -> acessarCampo(tipo, c);
             };
         }
+        tipos.put(v, tipo);   // alvos de atribuição/leia passam só por aqui
         return tipo;
     }
 

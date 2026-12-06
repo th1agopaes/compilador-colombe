@@ -24,8 +24,8 @@ fim
 | Especificação formal (EBNF) | ✅ concluída | — |
 | Analisador léxico | ✅ concluído | `v0.1.0` |
 | Analisador sintático | ✅ concluído | `v0.2.0` |
-| **Analisador semântico** | ✅ concluído | `v0.3.0` |
-| Geração de código | ⏳ próxima etapa | — |
+| Analisador semântico | ✅ concluído | `v0.3.0` |
+| **Geração de código** | ✅ concluída | `v1.0.0` |
 
 ## Analisador léxico
 

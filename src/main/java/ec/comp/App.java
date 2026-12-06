@@ -26,9 +26,13 @@ import ec.comp.model.TipoToken;
 import ec.comp.model.Token;
 import ec.comp.semantico.AvisoSemantico;
 import ec.comp.semantico.ErroSemantico;
+import ec.comp.ast.Expressao;
+import ec.comp.gerador.ErroGeracao;
+import ec.comp.gerador.GeradorPython;
+import ec.comp.semantico.Tipo;
 
 /**
- *  * Programa principal do compilador Colombe: léxico -> sintático -> semântico.
+ *  * Programa principal do compilador Colombe: léxico -> sintático -> semântico -> gerador
  *
  * Duas formas de informar o arquivo:
  *   1. Linha de comando:   java -jar colombe.jar programa.cb
@@ -36,7 +40,7 @@ import ec.comp.semantico.ErroSemantico;
  *                          -> o programa pergunta o nome do arquivo.
  *
  * Código de saída: 0 = sem erros | 1 = erros léxicos | 2 = erro de uso/arquivo
- *                  | 3 = erro sintático | 4 = erros semânticos.
+ *                  | 3 = erro sintático | 4 = erros semânticos | 5 = errro de geração
  **/
 public final class App {
 
@@ -45,6 +49,7 @@ public final class App {
     static final int SAIDA_ERRO_USO = 2;
     static final int SAIDA_ERRO_SINTATICO = 3;
     static final int SAIDA_ERRO_SEMANTICO = 4;
+    static final int SAIDA_ERRO_GERACAO = 5;
 
     // Para onde o programa escreve. No main são o console; nos testes,
     // são trocados por buffers em memória para conferir a saída.
@@ -97,7 +102,11 @@ public final class App {
         if (programa == null) {
             return SAIDA_ERRO_SINTATICO;
         }
-        return analisarSemantico(programa) ? SAIDA_OK : SAIDA_ERRO_SEMANTICO;
+        Map<Expressao, Tipo> tipos = analisarSemantico(programa);
+        if (tipos == null) {
+            return SAIDA_ERRO_SEMANTICO;
+        }
+        return gerarCodigo(arquivo, programa, tipos) ? SAIDA_OK : SAIDA_ERRO_GERACAO;
     }
 
     /** Executa o léxico e imprime tokens, resumo e erros. Retorna os tokens, ou null se houve erro. */
@@ -152,7 +161,7 @@ public final class App {
     }
 
     /** Executa o semântico sobre a AST e imprime avisos e erros. Retorna true se não houve erro. */
-    private boolean analisarSemantico(Programa programa) {
+    private Map<Expressao, Tipo> analisarSemantico(Programa programa) {
         AnalisadorSemantico semantico = new AnalisadorSemantico();
         List<ErroSemantico> erros = semantico.analisar(programa);
         for (AvisoSemantico aviso : semantico.getAvisos()) {
@@ -160,13 +169,40 @@ public final class App {
         }
         if (erros.isEmpty()) {
             out.println(" Análise semântica concluída sem erros.");
-            return true;
+            return semantico.getTipos();
         }
         out.println(" " + erros.size() + " erro(s) semântico(s) encontrado(s):");
         for (ErroSemantico erro : erros) {
             out.println("   " + erro);
         }
-        return false;
+        return null;
+    }
+
+    /** Gera o Python, mostra no console e salva ao lado do .cb (prog.cb -> prog.py). */
+        private boolean gerarCodigo(Path arquivo, Programa programa, Map<Expressao, Tipo> tipos) {
+        String python;
+        try {
+            python = new GeradorPython(tipos).gerar(programa);
+        } catch (ErroGeracao erro) {
+            out.println(" " + erro);
+            return false;
+        }
+        out.println("==============================================================");
+        out.println(" Código Python gerado");
+        out.println("==============================================================");
+        out.print(python);
+        out.println("==============================================================");
+
+        String nome = arquivo.getFileName().toString().replaceFirst("\\.cb$", "") + ".py";
+        Path destino = arquivo.resolveSibling(nome);
+        try {
+            Files.writeString(destino, python, StandardCharsets.UTF_8);
+            out.println(" Código salvo em: " + destino);
+            return true;
+        } catch (IOException e) {
+            err.println("Não foi possível salvar o código gerado: " + e.getMessage());
+            return false;
+        }
     }
 
     /** Pergunta o nome do arquivo até receber um válido (ou o usuário digitar "sair"). */

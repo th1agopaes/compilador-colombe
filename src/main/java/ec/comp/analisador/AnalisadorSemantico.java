@@ -1,7 +1,5 @@
 package ec.comp.analisador;
 
-
-
 import static ec.comp.semantico.Tipo.Primitivo.CADEIA;
 import static ec.comp.semantico.Tipo.Primitivo.CARACTERE;
 import static ec.comp.semantico.Tipo.Primitivo.ERRO;

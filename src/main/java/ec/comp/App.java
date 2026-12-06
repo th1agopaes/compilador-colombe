@@ -40,7 +40,7 @@ import ec.comp.semantico.Tipo;
  *                          -> o programa pergunta o nome do arquivo.
  *
  * Código de saída: 0 = sem erros | 1 = erros léxicos | 2 = erro de uso/arquivo
- *                  | 3 = erro sintático | 4 = erros semânticos | 5 = errro de geração
+ *                  | 3 = erro sintático | 4 = erros semânticos | 5 = erro de geração
  **/
 public final class App {
 
@@ -160,7 +160,7 @@ public final class App {
         }
     }
 
-    /** Executa o semântico sobre a AST e imprime avisos e erros. Retorna true se não houve erro. */
+    /** Executa o semântico e imprime avisos e erros. Devolve o tipo de cada expressão, ou null se houve erro. */
     private Map<Expressao, Tipo> analisarSemantico(Programa programa) {
         AnalisadorSemantico semantico = new AnalisadorSemantico();
         List<ErroSemantico> erros = semantico.analisar(programa);
@@ -179,7 +179,7 @@ public final class App {
     }
 
     /** Gera o Python, mostra no console e salva ao lado do .cb (prog.cb -> prog.py). */
-        private boolean gerarCodigo(Path arquivo, Programa programa, Map<Expressao, Tipo> tipos) {
+    private boolean gerarCodigo(Path arquivo, Programa programa, Map<Expressao, Tipo> tipos) {
         String python;
         try {
             python = new GeradorPython(tipos).gerar(programa);

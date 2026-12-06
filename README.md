@@ -66,7 +66,7 @@ java -jar target/colombe.jar exemplos/registro-alunos.cb
 java -jar target/colombe.jar
 ```
 
-Código de saída: `0` sem erros, `1` com erros léxicos, `2` erro de uso ou de arquivo, `3` erro sintático, `4` erros semânticos.
+Código de saída: `0` sem erros, `1` com erros léxicos, `2` erro de uso ou de arquivo, `3` erro sintático, `4` erros semânticos, `5` erro de geração.
 
 ### Exemplo de saída
 
@@ -155,6 +155,16 @@ Com erros (`exemplos/erros-semanticos.cb`):
    ...
 ```
 
+## Gerador de código
+
+Com o programa aprovado pelo semântico, o gerador percorre a AST e escreve um programa
+**Python 3** equivalente, mostrado no console e salvo ao lado do fonte (`prog.cb` → `prog.py`).
+
+- Usa o tipo de cada expressão calculado pelo semântico (AST decorada).
+- `registro` vira `class`; vetor e matriz viram listas; cópias com `copy.deepcopy`.
+- `ref` de vetor/registro passa o objeto; `ref` de `int`/`real`... volta no `return` (valor-resultado).
+- Parênteses só onde a precedência do Python exige (`-2^2` → `(-2) ** 2`).
+
 ## Programas de exemplo
 
 | Arquivo | Conteúdo |
@@ -169,7 +179,7 @@ Com erros (`exemplos/erros-semanticos.cb`):
 
 ```
 src/main/java/ec/comp/
-├── App.java                      # linha de comando: léxico -> sintático -> semântico
+├── App.java                      # linha de comando: léxico -> sintático -> semântico -> gerador
 ├── analisador/
 │   ├── AnalisadorLexico.java     # o scanner: nextToken()
 │   ├── AnalisadorSintatico.java  # o parser: um método parseXxx() por regra da EBNF; devolve a AST
@@ -178,6 +188,9 @@ src/main/java/ec/comp/
 ├── ast/                          # nós da árvore (records + sealed interfaces)
 │   ├── Programa.java, Bloco.java, Posicao.java
 │   └── Declaracao.java, Comando.java, Expressao.java, TipoDeclarado.java
+├── gerador/
+│   ├── GeradorPython.java        # percorre a AST e escreve o Python 3
+│   └── ErroGeracao.java          # o que o gerador não traduz (saída 5)
 ├── semantico/
 │   ├── Tipo.java                 # tipos conferidos: primitivos, vetor, matriz, registro, ERRO
 │   ├── Simbolo.java              # o que a tabela guarda para cada nome
